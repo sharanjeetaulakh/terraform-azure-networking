@@ -1,75 +1,72 @@
-
-resource "azurerm_virtual_network" "vnet" {
-  for_each = var.vnets
-  name                = each.value.name
-  location            = each.value.location
-  resource_group_name = each.value.resource_group_name
-  address_space       = each.value.address_space
-  tags = each.value.tags
+module "vnet" {
+  depends_on = [module.rg]
+  source     = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_vnet"
+  vnets      = var.vnets
 }
 
-
-resource "azurerm_subnet" "subnet" {
-  for_each = var.subnets
-  name                 = each.value.name
-  resource_group_name  = each.value.resource_group_name
-  virtual_network_name = each.value.virtual_network_name
-  address_prefixes     = each.value.address_prefixes
+module "subnet" {
+  depends_on = [module.vnet]
+  source     = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_subnet"
+  subnets    = var.subnets
 }
 
-resource "azurerm_network_security_group" "network_secuity"{
-    for_each=var.nsgs
-      name                =each.value.name
-  location            = each.value.location
-  resource_group_name = each.value.resource_group_name
+module "nsg" {
+  depends_on = [module.rg]
+  source     = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_nsg"
+  nsgs       = var.nsgs
 }
-resource "azurerm_network_interface_security_group_association" "network-asso" {
-  for_each = var.nsg-asso
+module "nsg_association" {
+  depends_on = [module.subnet, module.nsg]
 
-  network_interface_id      = data.azurerm_network_interface.nic[each.key].id
-  network_security_group_id = data.azurerm_network_security_group.nsg[each.key].id
-}
+  source = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_nsg_asso"
 
+  nsg_associations = {
+    association01 = {
+      subnet_id = data.azurerm_subnet.subnet["association01"].id
 
-resource "azurerm_public_ip" "public_ip" {
-    for_each=var.pips
-  name                = each.value.name
-  resource_group_name = each.value.resource_group_name 
-   location            =  each.value.location
-  allocation_method   =  each.value.allocation_method 
-
-  tags = {
-    environment = "Preprod"
+      network_security_group_id = data.azurerm_network_security_group.nsg["association01"].id
+    }
   }
 }
 
-
-resource "azurerm_nat_gateway_public_ip_association" "public_ip" {
-  for_each = var.nat_public_ip_associations
-
-  nat_gateway_id = data.azurerm_nat_gateway.nat[each.key].id
-
-  public_ip_address_id = data.azurerm_public_ip.public_ip[each.key].id
+module "public_ip" {
+  depends_on = [module.rg]
+  source     = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_pip"
+  public_ips = var.public_ips
 }
 
-resource "azurerm_subnet_nat_gateway_association" "subnet_nat_gateway_asso" {
-  for_each = var.nat_subnet_associations
-
-  subnet_id = data.azurerm_subnet.subnet[each.key].id
-
-  nat_gateway_id = data.azurerm_nat_gateway.subnet_nat[each.key].id
+module "nat_gateway" {
+  depends_on   = [module.rg]
+  source       = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_nat_gateway"
+  nat_gateways = var.nat_gateways
 }
-resource "azurerm_network_interface" "network_interface" {
-  for_each = var.nics
 
-  name                = each.value.name
-  location            = each.value.location
-  resource_group_name = each.value.resource_group_name
+module "nat_association" {
+  depends_on = [
+    module.nat_gateway,
+    module.public_ip,
+    module.subnet
+  ]
 
-  ip_configuration {
-    name                          = each.value.name
-    subnet_id                     = data.azurerm_subnet.subnet[each.key].id
-    private_ip_address_allocation = "Dynamic"
-    public_ip_address_id = data.azurerm_public_ip.public_ip[each.key].id
+  source = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_nat_association"
+
+  nat_public_ip_associations = var.nat_public_ip_associations
+
+  nat_subnet_associations = var.nat_subnet_associations
+}
+module "nic" {
+  depends_on = [module.subnet, module.public_ip]
+
+  source = "git::https://github.com/sharanjeetaulakh/terraform-azure-networking.git//modules/azurerm_nic"
+
+  nics = {
+    nic01 = {
+      name                          = var.nics.nic01.name
+      location                      = var.nics.nic01.location
+      resource_group_name           = var.nics.nic01.resource_group_name
+      ip_configuration_name         = var.nics.nic01.ip_configuration_name
+      subnet_id                     = data.azurerm_subnet.nic_subnet["nic01"].id
+      private_ip_address_allocation = var.nics.nic01.private_ip_address_allocation
+    }
   }
 }
