@@ -44,16 +44,21 @@ resource "azurerm_public_ip" "public_ip" {
 }
 
 
-resource "azurerm_nat_gateway" "nat_gateway" {
-    for_each=var.nats
-  name                    = key.value.name
-  location                = key.value.location
-  resource_group_name     = key.value.resource_group_name
-  sku_name                =  key.value.sku_name
-  idle_timeout_in_minutes =  key.value.idle_timeout_in_minutes
-  zones                   =  key.value.zones     
+resource "azurerm_nat_gateway_public_ip_association" "public_ip" {
+  for_each = var.nat_public_ip_associations
+
+  nat_gateway_id = data.azurerm_nat_gateway.nat[each.key].id
+
+  public_ip_address_id = data.azurerm_public_ip.public_ip[each.key].id
 }
 
+resource "azurerm_subnet_nat_gateway_association" "subnet_nat_gateway_asso" {
+  for_each = var.nat_subnet_associations
+
+  subnet_id = data.azurerm_subnet.subnet[each.key].id
+
+  nat_gateway_id = data.azurerm_nat_gateway.subnet_nat[each.key].id
+}
 resource "azurerm_network_interface" "network_interface" {
   for_each = var.nics
 
